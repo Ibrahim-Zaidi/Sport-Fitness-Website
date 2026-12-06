@@ -46,6 +46,9 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const money = n => Number(n).toLocaleString('fr-FR', {style:'currency', currency:CURRENCY});
 const icons = {Supplements:'🥤', Equipment:'🏋️', Clothing:'👟'}; // noms de catégories = seed.sql
 let orderKey = null; // clé d'idempotence : évite les commandes en double
+let catFilter = 'Tous'; // filtre de catégorie sélectionné
+const CATEGORIES = ['Supplements', 'Equipment', 'Clothing'];
+async function getProducts() { const d = await api('/products'); return Array.isArray(d) ? d : (d.products || []); }
 
 /* ---------- FAUX BACKEND (mode MOCK) : sert à tester seul, à supprimer à la fin ---------- */
 const mdb = {cart:{}, orders:[], keys:new Set(), p:[
@@ -90,30 +93,35 @@ function logout() { localStorage.removeItem('token'); localStorage.removeItem('u
 
 /* ---------- Pages ---------- */
 async function login() {
-  let reg = false;
-  const render = () => {
-    $('#app').innerHTML = `<div class="card" style="max-width:340px;margin:40px auto"><h2>${reg ? 'Créer un compte' : 'Connexion'}</h2>
-    <label>Nom d'utilisateur<input id="u"></label>${reg ? '<label>Email<input id="em" type="email"></label>' : ''}<label>Mot de passe<input id="p" type="password"></label>
-    <button id="go" style="width:100%">${reg ? "S'inscrire" : 'Se connecter'}</button>
-    <p style="text-align:center;margin-top:10px"><a href="#" id="tog">${reg ? 'Déjà un compte ? Se connecter' : 'Pas de compte ? Créer un compte'}</a></p></div>`;
-    $('#tog').onclick = e => { e.preventDefault(); reg = !reg; render(); };
-    $('#go').onclick = async () => { try {
-      if (reg) {
-        await api('/register', {method:'POST', body:JSON.stringify({username:$('#u').value.trim(), email:$('#em').value.trim(), password:$('#p').value})});
-        toast('Compte créé, connexion...');
-      }
-      const d = await api('/login', {method:'POST', body:JSON.stringify({username:$('#u').value.trim(), password:$('#p').value})});
-      localStorage.setItem('token', d.token); localStorage.setItem('user', d.user?.username || $('#u').value.trim()); location.hash = '#/products';
-    } catch (e) { toast(e.message, false); } };
-  };
-  render();
+  $('#app').innerHTML = `<div class="card" style="max-width:340px;margin:40px auto"><h2>Connexion</h2>
+  <label>Nom d'utilisateur ou Email<input id="u"></label><label>Mot de passe<input id="p" type="password"></label>
+  <button id="go" style="width:100%">Se connecter</button>
+  <p class="mu" style="text-align:center;margin-top:10px">Pas de compte ? <a href="#/register">Créer un compte</a></p></div>`;
+  $('#go').onclick = async () => { try {
+    const d = await api('/login', {method:'POST', body:JSON.stringify({username:$('#u').value.trim(), password:$('#p').value})});
+    localStorage.setItem('token', d.token); localStorage.setItem('user', d.user?.username || $('#u').value.trim()); location.hash = '#/products';
+  } catch (e) { toast(e.message, false); } };
+}
+async function register() {
+  $('#app').innerHTML = `<div class="card" style="max-width:340px;margin:40px auto"><h2>Créer un compte</h2>
+  <label>Nom d'utilisateur<input id="u"></label><label>Email<input id="e" type="email"></label>
+  <label>Mot de passe (8 caractères min.)<input id="p" type="password"></label>
+  <button id="go" style="width:100%">S'inscrire</button>
+  <p class="mu" style="text-align:center;margin-top:10px"><a href="#/login">Retour à la connexion</a></p></div>`;
+  $('#go').onclick = async () => { try {
+    await api('/register', {method:'POST', body:JSON.stringify({username:$('#u').value.trim(), email:$('#e').value.trim(), password:$('#p').value})});
+    toast('Compte créé, vous pouvez vous connecter'); location.hash = '#/login';
+  } catch (e) { toast(e.message, false); } };
 }
 async function products() {
-  const ps = await api('/products');
-  $('#app').innerHTML = '<h2>Catalogue</h2><div class="grid">' + ps.map(p => `<div class="card">
+  const all = await getProducts();
+  const ps = catFilter === 'Tous' ? all : all.filter(p => p.category === catFilter);
+  const bar = ['Tous', ...CATEGORIES].map(c => `<button class="${c === catFilter ? '' : 'sec'}" data-cat="${c}">${c}</button>`).join(' ');
+  $('#app').innerHTML = '<h2>Catalogue</h2><p>' + bar + '</p>' + (ps.length ? '<div class="grid">' + ps.map(p => `<div class="card">
    <div class="ico">${icons[p.category] || '🏅'}</div><h3>${esc(p.name)}</h3><div class="mu">${esc(p.category || '')}</div><div class="mu">${esc(p.description || '')}</div>
    <p><b>${money(p.price)}</b></p><p class="mu">${p.stock > 0 ? 'Stock : ' + p.stock : 'Rupture de stock'}</p>
-   <button data-id="${p.id}" ${p.stock < 1 ? 'disabled' : ''}>Ajouter au panier</button></div>`).join('') + '</div>';
+   <button data-id="${p.id}" ${p.stock < 1 ? 'disabled' : ''}>Ajouter au panier</button></div>`).join('') + '</div>' : '<p>Aucun produit dans cette catégorie.</p>');
+  document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { catFilter = b.dataset.cat; products(); });
   document.querySelectorAll('button[data-id]').forEach(b => b.onclick = async () => { try {
     await api('/cart', {method:'POST', body:JSON.stringify({product_id:+b.dataset.id, quantity:1})}); toast('Ajouté au panier'); orderKey = null;
   } catch (e) { toast(e.message, false); } });
@@ -132,7 +140,7 @@ async function cart() {
     } catch (err) { toast(err.message, false); e.target.disabled = false; } };
 }
 async function orders() {
-  const [os, ps] = await Promise.all([api('/orders'), api('/products')]);
+  const [os, ps] = await Promise.all([api('/orders'), getProducts()]);
   $('#app').innerHTML = '<h2>Mes commandes</h2>' + (os.length ? os.map(o => `<div class="card" style="margin-bottom:10px">
    <b>Commande n°${o.id}</b> <span class="mu">${new Date(o.created_at).toLocaleString('fr-FR')}</span>
    <ul>${o.items.map(i => `<li>${esc(i.name)} × ${i.quantity}</li>`).join('')}</ul><b>Total : ${money(o.total)}</b></div>`).join('') : '<p>Aucune commande.</p>') +
@@ -141,10 +149,10 @@ async function orders() {
 }
 
 /* ---------- Routeur ---------- */
-const routes = {'#/login':login, '#/products':products, '#/cart':cart, '#/orders':orders};
+const routes = {'#/login':login, '#/register':register, '#/products':products, '#/cart':cart, '#/orders':orders};
 async function route() {
   const h = location.hash || '#/products';
-  if (!logged() && h !== '#/login') { location.hash = '#/login'; return; }
+  if (!logged() && h !== '#/login' && h !== '#/register') { location.hash = '#/login'; return; }
   $('#nav').innerHTML = logged() ? `<a href="#/products">Produits</a><a href="#/cart">Panier</a><a href="#/orders">Commandes</a>
     <span class="mu">${esc(localStorage.getItem('user'))}</span> <button class="sec" onclick="logout()">Déconnexion</button>` : '';
   try { await (routes[h] || products)(); } catch (e) { toast(e.message, false); }
