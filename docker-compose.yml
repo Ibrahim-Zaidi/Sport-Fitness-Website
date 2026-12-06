@@ -1,0 +1,35 @@
+services:
+  pg-primary:
+    image: postgres:16
+    container_name: pg-primary
+    environment:
+      POSTGRES_PASSWORD: admin_pass
+      POSTGRES_DB: shop
+    volumes:
+      - primary_data:/var/lib/postgresql/data
+      - ./primary/init.sh:/docker-entrypoint-initdb.d/01-init.sh
+      - ./schema.sql:/docker-entrypoint-initdb.d/02-schema.sql
+      - ./seed.sql:/docker-entrypoint-initdb.d/03-seed.sql
+    command: postgres -c wal_level=replica -c max_wal_senders=10 -c max_replication_slots=10 -c hot_standby=on
+    ports: ["5432:5432"]
+    networks: [backend]
+
+  pg-replica:
+    image: postgres:16
+    container_name: pg-replica
+    user: postgres
+    environment:
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - replica_data:/var/lib/postgresql/data
+      - ./replica/entrypoint.sh:/entrypoint.sh
+    entrypoint: ["bash", "/entrypoint.sh"]
+    depends_on: [pg-primary]
+    ports: ["5433:5432"]
+    networks: [backend]
+
+volumes:
+  primary_data:
+  replica_data:
+networks:
+  backend:
