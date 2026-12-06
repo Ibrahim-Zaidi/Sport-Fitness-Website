@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FitZone – Boutique Sport &amp; Fitness</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--ac:#e8590c;--mu:#6b7280;--bd:#e5e7eb}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1d2026;--tx:#eceff3;--mu:#9aa3af;--bd:#2c3038}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--bd);flex-wrap:wrap;gap:8px}
+header b{font-size:20px;color:var(--ac)}nav a{margin-right:14px;color:var(--tx);text-decoration:none;font-weight:600}
+main{max-width:960px;margin:20px auto;padding:0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px}
+.ico{font-size:44px;text-align:center}.mu{color:var(--mu);font-size:13px}
+button{background:var(--ac);color:#fff;border:0;border-radius:6px;padding:8px 12px;cursor:pointer;font-weight:600}
+button:disabled{opacity:.5;cursor:not-allowed}button.sec{background:var(--bd);color:var(--tx)}
+input{width:100%;padding:9px;margin:6px 0 12px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx)}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid var(--bd);text-align:left}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:8px;color:#fff;display:none}
+footer{text-align:center;padding:16px}
+</style></head><body>
+<header><b>🏋️ FitZone</b><nav id="nav"></nav></header>
+<main id="app"></main>
+<footer class="mu" id="srv"></footer>
+<div id="toast"></div>
+<script>
+/* =====================================================================
+   ZONE D'INTÉGRATION : seule partie à modifier quand les autres ont fini
+   ===================================================================== */
+const MOCK = true;            // true = faux backend intégré (je travaille seul) | false = vrai backend
+const API = '/api';           // PERSONNE 5 : Nginx redirige /api vers le load balancer (voir nginx.conf)
+const SERVER_HEADER = 'X-Served-By';  // PERSONNE 5 : header ajouté par chaque serveur d'application
+const CURRENCY = 'EUR';       // À décider en groupe (la BDD ne stocke pas de devise)
+/* CONTRAT D'API attendu (JSON, header Authorization: Bearer <token>)
+   PERSONNE 2 :  POST /login {username,password} -> {token}
+                 GET  /products -> [{id,name,description,price,stock,category}]
+   PERSONNE 3 :  GET /cart -> {items:[{product_id,name,price,quantity}],total}
+                 POST /cart {product_id,quantity} | DELETE /cart/{product_id} -> panier à jour
+                 POST /orders {idempotency_key} -> {id,created_at,total,items}
+                 GET  /orders -> [{id,created_at,total,items:[{name,quantity,price}]}]
+   Erreurs : code HTTP 4xx/5xx + {"error":"message"}
+   ===================================================================== */
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => Number(n).toLocaleString('fr-FR', {style:'currency', currency:CURRENCY});
+const icons = {Supplements:'🥤', Equipment:'🏋️', Clothing:'👟'}; // noms de catégories = seed.sql
+let orderKey = null; // clé d'idempotence : évite les commandes en double
+
+/* ---------- FAUX BACKEND (mode MOCK) : sert à tester seul, à supprimer à la fin ---------- */
+const mdb = {cart:{}, orders:[], keys:new Set(), p:[
+ {id:1,name:'Whey Protein 2kg',description:'Chocolate, 25g protein per serving',price:'45.00',stock:50,category:'Supplements'},
+ {id:2,name:'Creatine 500g',description:'Monohydrate, unflavoured',price:'22.00',stock:80,category:'Supplements'},
+ {id:3,name:'BCAA 300g',description:'Lemon flavour',price:'19.50',stock:40,category:'Supplements'},
+ {id:4,name:'Adjustable Dumbbells',description:'2 x 20kg set',price:'120.00',stock:15,category:'Equipment'},
+ {id:5,name:'Yoga Mat',description:'6mm non-slip',price:'18.00',stock:60,category:'Equipment'},
+ {id:6,name:'Resistance Bands Set',description:'5 levels',price:'14.00',stock:70,category:'Equipment'},
+ {id:7,name:'Jump Rope',description:'Speed rope',price:'9.00',stock:100,category:'Equipment'},
+ {id:8,name:'Kettlebell 12kg',description:'Cast iron',price:'35.00',stock:25,category:'Equipment'},
+ {id:9,name:'Running Shoes',description:'Lightweight, size 40-45',price:'65.00',stock:30,category:'Clothing'},
+ {id:10,name:'Training T-Shirt',description:'Breathable, size S-XL',price:'15.00',stock:120,category:'Clothing'}]};
+function cartView(){const items=Object.entries(mdb.cart).map(([id,q])=>{const p=mdb.p.find(x=>x.id==id);return{product_id:+id,name:p.name,price:p.price,quantity:q}});
+ return{items,total:items.reduce((s,i)=>s+Number(i.price)*i.quantity,0)}}
+async function mock(path,o){const m=o.method||'GET',b=o.body?JSON.parse(o.body):{};
+ if(path==='/login'){if(!b.username||!b.password)throw Error('Identifiants invalides');return{token:'mock-'+b.username}}
+ if(path==='/products')return mdb.p;
+ if(path==='/cart'&&m==='GET')return cartView();
+ if(path==='/cart'&&m==='POST'){const p=mdb.p.find(x=>x.id==b.product_id),q=(mdb.cart[p.id]||0)+b.quantity;if(q>p.stock)throw Error('Stock insuffisant');mdb.cart[p.id]=q;return cartView()}
+ if(path.startsWith('/cart/')&&m==='DELETE'){delete mdb.cart[path.split('/')[2]];return cartView()}
+ if(path==='/orders'&&m==='POST'){if(mdb.keys.has(b.idempotency_key))throw Error('Commande déjà enregistrée');const v=cartView();if(!v.items.length)throw Error('Panier vide');
+  v.items.forEach(i=>mdb.p.find(p=>p.id==i.product_id).stock-=i.quantity);mdb.keys.add(b.idempotency_key);
+  const o={id:mdb.orders.length+1,created_at:new Date().toISOString(),total:v.total,items:v.items};mdb.orders.push(o);mdb.cart={};return o}
+ if(path==='/orders')return mdb.orders;}
+
+/* ---------- Client API (stateless : le token est gardé côté navigateur) ---------- */
+async function api(path, opts = {}) {
+  if (MOCK) return mock(path, opts);
+  const h = {'Content-Type':'application/json'};
+  const t = localStorage.getItem('token'); if (t) h.Authorization = 'Bearer ' + t;
+  const r = await fetch(API + path, {...opts, headers:h});
+  const srv = r.headers.get(SERVER_HEADER); if (srv) $('#srv').textContent = 'Réponse du serveur : ' + srv;
+  if (r.status === 401 && path !== '/login') { logout(); throw Error('Session expirée'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(d.error || d.message || 'Erreur serveur (' + r.status + ')');
+  return d;
+}
+function toast(msg, ok = true) { const t = $('#toast'); t.textContent = msg; t.style.background = ok ? '#2f9e44' : '#e03131'; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3000); }
+const logged = () => !!localStorage.getItem('token');
+function logout() { localStorage.removeItem('token'); localStorage.removeItem('user'); location.hash = '#/login'; }
+
+/* ---------- Pages ---------- */
+async function login() {
+  $('#app').innerHTML = `<div class="card" style="max-width:340px;margin:40px auto"><h2>Connexion</h2>
+  <label>Nom d'utilisateur<input id="u"></label><label>Mot de passe<input id="p" type="password"></label>
+  <button id="go" style="width:100%">Se connecter</button></div>`;
+  $('#go').onclick = async () => { try {
+    const d = await api('/login', {method:'POST', body:JSON.stringify({username:$('#u').value.trim(), password:$('#p').value})});
+    localStorage.setItem('token', d.token); localStorage.setItem('user', $('#u').value.trim()); location.hash = '#/products';
+  } catch (e) { toast(e.message, false); } };
+}
+async function products() {
+  const ps = await api('/products');
+  $('#app').innerHTML = '<h2>Catalogue</h2><div class="grid">' + ps.map(p => `<div class="card">
+   <div class="ico">${icons[p.category] || '🏅'}</div><h3>${esc(p.name)}</h3><div class="mu">${esc(p.category || '')}</div><div class="mu">${esc(p.description || '')}</div>
+   <p><b>${money(p.price)}</b></p><p class="mu">${p.stock > 0 ? 'Stock : ' + p.stock : 'Rupture de stock'}</p>
+   <button data-id="${p.id}" ${p.stock < 1 ? 'disabled' : ''}>Ajouter au panier</button></div>`).join('') + '</div>';
+  document.querySelectorAll('button[data-id]').forEach(b => b.onclick = async () => { try {
+    await api('/cart', {method:'POST', body:JSON.stringify({product_id:+b.dataset.id, quantity:1})}); toast('Ajouté au panier'); orderKey = null;
+  } catch (e) { toast(e.message, false); } });
+}
+async function cart() {
+  const c = await api('/cart');
+  if (!c.items.length) { $('#app').innerHTML = '<h2>Mon panier</h2><p>Votre panier est vide.</p>'; return; }
+  $('#app').innerHTML = `<h2>Mon panier</h2><div class="card"><table><tr><th>Produit</th><th>Prix</th><th>Qté</th><th></th></tr>` +
+   c.items.map(i => `<tr><td>${esc(i.name)}</td><td>${money(i.price)}</td><td>${i.quantity}</td><td><button class="sec" data-del="${i.product_id}">Retirer</button></td></tr>`).join('') +
+   `</table><h3>Total : ${money(c.total)}</h3><button id="ord">Confirmer la commande</button></div>`;
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await api('/cart/' + b.dataset.del, {method:'DELETE'}); orderKey = null; cart(); });
+  $('#ord').onclick = async e => { e.target.disabled = true;           // anti double-clic
+    orderKey = orderKey || crypto.randomUUID();                          // même clé si on réessaie
+    try { const o = await api('/orders', {method:'POST', body:JSON.stringify({idempotency_key:orderKey})});
+      orderKey = null; toast('Commande n°' + o.id + ' confirmée'); location.hash = '#/orders';
+    } catch (err) { toast(err.message, false); e.target.disabled = false; } };
+}
+async function orders() {
+  const [os, ps] = await Promise.all([api('/orders'), api('/products')]);
+  $('#app').innerHTML = '<h2>Mes commandes</h2>' + (os.length ? os.map(o => `<div class="card" style="margin-bottom:10px">
+   <b>Commande n°${o.id}</b> <span class="mu">${new Date(o.created_at).toLocaleString('fr-FR')}</span>
+   <ul>${o.items.map(i => `<li>${esc(i.name)} × ${i.quantity}</li>`).join('')}</ul><b>Total : ${money(o.total)}</b></div>`).join('') : '<p>Aucune commande.</p>') +
+   '<h2>Stock restant</h2><div class="card"><table><tr><th>Produit</th><th>Stock</th></tr>' +
+   ps.map(p => `<tr><td>${esc(p.name)}</td><td>${p.stock}</td></tr>`).join('') + '</table></div>';
+}
+
+/* ---------- Routeur ---------- */
+const routes = {'#/login':login, '#/products':products, '#/cart':cart, '#/orders':orders};
+async function route() {
+  const h = location.hash || '#/products';
+  if (!logged() && h !== '#/login') { location.hash = '#/login'; return; }
+  $('#nav').innerHTML = logged() ? `<a href="#/products">Produits</a><a href="#/cart">Panier</a><a href="#/orders">Commandes</a>
+    <span class="mu">${esc(localStorage.getItem('user'))}</span> <button class="sec" onclick="logout()">Déconnexion</button>` : '';
+  try { await (routes[h] || products)(); } catch (e) { toast(e.message, false); }
+}
+addEventListener('hashchange', route); route();
+</script></body></html>
