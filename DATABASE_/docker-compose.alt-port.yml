@@ -1,0 +1,5 @@
+# Used by start-db.sh only when host port 5432 is already taken.
+# Moves the primary to host port 5434; everything else stays as in docker-compose.yml.
+services:
+  pg-primary:
+    ports: !override ["5434:5432"]
