@@ -27,7 +27,7 @@ footer{text-align:center;padding:16px}
 /* =====================================================================
    ZONE D'INTÉGRATION : seule partie à modifier quand les autres ont fini
    ===================================================================== */
-const MOCK = true;            // true = faux backend intégré (je travaille seul) | false = vrai backend
+const MOCK = false;           // true = faux backend intégré (je travaille seul) | false = vrai backend
 const API = '/api';           // PERSONNE 5 : Nginx redirige /api vers le load balancer (voir nginx.conf)
 const SERVER_HEADER = 'X-Served-By';  // PERSONNE 5 : header ajouté par chaque serveur d'application
 const CURRENCY = 'EUR';       // À décider en groupe (la BDD ne stocke pas de devise)
@@ -79,7 +79,7 @@ async function api(path, opts = {}) {
   const t = localStorage.getItem('token'); if (t) h.Authorization = 'Bearer ' + t;
   const r = await fetch(API + path, {...opts, headers:h});
   const srv = r.headers.get(SERVER_HEADER); if (srv) $('#srv').textContent = 'Réponse du serveur : ' + srv;
-  if (r.status === 401 && path !== '/login') { logout(); throw Error('Session expirée'); }
+  if ((r.status === 401 || r.status === 403) && path !== '/login' && path !== '/register') { logout(); throw Error('Session expirée'); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(d.error || d.message || 'Erreur serveur (' + r.status + ')');
   return d;
@@ -90,13 +90,23 @@ function logout() { localStorage.removeItem('token'); localStorage.removeItem('u
 
 /* ---------- Pages ---------- */
 async function login() {
-  $('#app').innerHTML = `<div class="card" style="max-width:340px;margin:40px auto"><h2>Connexion</h2>
-  <label>Nom d'utilisateur<input id="u"></label><label>Mot de passe<input id="p" type="password"></label>
-  <button id="go" style="width:100%">Se connecter</button></div>`;
-  $('#go').onclick = async () => { try {
-    const d = await api('/login', {method:'POST', body:JSON.stringify({username:$('#u').value.trim(), password:$('#p').value})});
-    localStorage.setItem('token', d.token); localStorage.setItem('user', $('#u').value.trim()); location.hash = '#/products';
-  } catch (e) { toast(e.message, false); } };
+  let reg = false;
+  const render = () => {
+    $('#app').innerHTML = `<div class="card" style="max-width:340px;margin:40px auto"><h2>${reg ? 'Créer un compte' : 'Connexion'}</h2>
+    <label>Nom d'utilisateur<input id="u"></label>${reg ? '<label>Email<input id="em" type="email"></label>' : ''}<label>Mot de passe<input id="p" type="password"></label>
+    <button id="go" style="width:100%">${reg ? "S'inscrire" : 'Se connecter'}</button>
+    <p style="text-align:center;margin-top:10px"><a href="#" id="tog">${reg ? 'Déjà un compte ? Se connecter' : 'Pas de compte ? Créer un compte'}</a></p></div>`;
+    $('#tog').onclick = e => { e.preventDefault(); reg = !reg; render(); };
+    $('#go').onclick = async () => { try {
+      if (reg) {
+        await api('/register', {method:'POST', body:JSON.stringify({username:$('#u').value.trim(), email:$('#em').value.trim(), password:$('#p').value})});
+        toast('Compte créé, connexion...');
+      }
+      const d = await api('/login', {method:'POST', body:JSON.stringify({username:$('#u').value.trim(), password:$('#p').value})});
+      localStorage.setItem('token', d.token); localStorage.setItem('user', d.user?.username || $('#u').value.trim()); location.hash = '#/products';
+    } catch (e) { toast(e.message, false); } };
+  };
+  render();
 }
 async function products() {
   const ps = await api('/products');

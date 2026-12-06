@@ -28,6 +28,14 @@ services:
     ports: ["5433:5432"]
     networks: [backend]
 
+  haproxy-db:
+    build: ./haproxy
+    container_name: haproxy-db
+    depends_on: [pg-primary, pg-replica]
+    ports: ["5000:5000", "8404:8404"]
+    networks: [backend]
+    restart: unless-stopped
+
 volumes:
   primary_data:
   replica_data:

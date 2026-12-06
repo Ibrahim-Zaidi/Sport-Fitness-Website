@@ -11,7 +11,7 @@ router.get("/products", async (req, res) => {
                 p.id,
                 p.name,
                 p.description,
-                p.price,
+                p.price::float8 AS price,
                 p.stock,
                 p.image_url,
                 c.name AS category
@@ -21,10 +21,7 @@ router.get("/products", async (req, res) => {
             ORDER BY p.id
         `);
 
-        res.json({
-            count: result.rows.length,
-            products: result.rows
-        });
+        res.json(result.rows);
 
     } catch (error) {
         console.error(error);

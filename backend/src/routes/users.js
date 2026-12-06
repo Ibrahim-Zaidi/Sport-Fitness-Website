@@ -55,17 +55,18 @@ router.post("/register", async (req, res) => {
 // LOGIN
 router.post("/login", async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, username, password } = req.body;
+        const identifier = email || username;
 
-        if (!email || !password) {
+        if (!identifier || !password) {
             return res.status(400).json({
-                message: "Email and password are required"
+                message: "Username or email and password are required"
             });
         }
 
         const result = await pool.query(
-            "SELECT * FROM users WHERE email = $1",
-            [email]
+            "SELECT * FROM users WHERE email = $1 OR username = $1",
+            [identifier]
         );
 
         if (result.rows.length === 0) {

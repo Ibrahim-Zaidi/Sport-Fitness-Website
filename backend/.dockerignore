@@ -1,4 +1,4 @@
 node_modules
 .env
 npm-debug.log*
-DATABASE_
+shop-db
