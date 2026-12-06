@@ -4,7 +4,7 @@ API for a sport and fitness marketplace. Built with Node.js, Express and Postgre
 
 ## Setup
 
-You need Node.js and Docker.
+You need Node.js and Docker. Run these from the `backend` folder.
 
 ```bash
 npm install
