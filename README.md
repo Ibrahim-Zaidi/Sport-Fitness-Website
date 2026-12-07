@@ -1,11 +1,13 @@
 # Distributed Online Shopping Platform — Team 13 (`equipe_13`)
 
 **Module:** Systems & Network Administration (M1-RSE)  
-**Team:** Team 13 (`equipe_13`) — 5 members  
-**Members:**
-- Zaidi Ibrahim Younes
-- Lagraa
-- *(3 additional team members)*
+**Team:** Team 13 (`equipe_13`)  
+**Team Members (5):**
+1. Zaidi Ibrahim Younes
+2. Lagraa Wissem
+3. Hamzaoui Sarah
+4. Menni Yousra
+5. Zengaoui Younes Zineddine
 
 ---
 
