@@ -42,3 +42,5 @@ Run the automated test suite (verifies load distribution, app-server failure, DB
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tests\run-resilience-tests.ps1 -Restore
 ```
+
+For a detailed explanation of the load balancing and failover design (Nginx round-robin, passive health checks, retries, HAProxy primary detection), see [LOAD_BALANCING.md](LOAD_BALANCING.md).
