@@ -1,5 +1,6 @@
-FROM node:20-alpine
+FROM registry.access.redhat.com/ubi9/nodejs-20:latest
 
+USER 0
 WORKDIR /app
 
 COPY package*.json ./
